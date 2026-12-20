@@ -1,0 +1,23 @@
+services:
+  pbs:
+    image: ${PBS_IMAGE:?PBS_IMAGE in der Datei .env setzen}
+    hostname: ${PBS_HOSTNAME:?PBS_HOSTNAME in der Datei .env setzen}
+    restart: unless-stopped
+    tmpfs:
+      - /run
+    environment:
+      TZ: ${PBS_TZ:?PBS_TZ in der Datei .env setzen}
+      PBS_ROOT_PASSWORD: ${PBS_ROOT_PASSWORD:?PBS_ROOT_PASSWORD in der Datei .env setzen}
+    volumes:
+      - ${PBS_ETC:?PBS_ETC in der Datei .env setzen}:/etc/proxmox-backup
+      - ${PBS_LIB:?PBS_LIB in der Datei .env setzen}:/var/lib/proxmox-backup
+      - ${PBS_LOG:?PBS_LOG in der Datei .env setzen}:/var/log/proxmox-backup
+      - ${PBS_BACKUPS:?PBS_BACKUPS in der Datei .env setzen}:/backups
+    networks:
+      lan:
+        ipv4_address: ${PBS_IP:?PBS_IP in der Datei .env setzen}
+
+networks:
+  lan:
+    external: true
+    name: "${PBS_NETWORK:?PBS_NETWORK in der Datei .env setzen}"

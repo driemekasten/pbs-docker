@@ -1,0 +1,66 @@
+name: Build and push PBS image
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'build/**'
+      - '.gitea/workflows/build.yaml'
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+env:
+  # Gleicher Pin wie im anderen Projekt (runc-Regression im floating buildx-stable-1 Tag).
+  # Aufheben, sobald BuildKit runc v1.5.1 oder neuer enthaelt.
+  BUILDKIT_DIGEST: sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set image tags
+        id: tag
+        run: |
+          echo "sha=${GITHUB_SHA::8}" >> $GITHUB_OUTPUT
+          echo "registry_host=$(echo '${{ gitea.server_url }}' | sed -E 's#^[a-zA-Z]+://##')" >> $GITHUB_OUTPUT
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            echo "branch_tag=latest" >> $GITHUB_OUTPUT
+          else
+            BRANCH=$(echo "${{ github.ref_name }}" | sed 's|[^a-zA-Z0-9._-]|-|g')
+            echo "branch_tag=${BRANCH}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Login registry
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+        run: |
+          echo "${REGISTRY_PASSWORD}" | docker login ${{ steps.tag.outputs.registry_host }} -u "${REGISTRY_USER}" --password-stdin
+
+      - name: Create buildx builder
+        run: |
+          docker buildx create \
+            --name pbs \
+            --driver docker-container \
+            --use \
+            --bootstrap \
+            --driver-opt image=moby/buildkit@${{ env.BUILDKIT_DIGEST }}
+
+      - name: Build and push PBS image
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --pull --no-cache \
+            --label org.opencontainers.image.source="${{ gitea.server_url }}/${{ gitea.repository }}" \
+            -t ${{ steps.tag.outputs.registry_host }}/${{ gitea.repository }}:${{ steps.tag.outputs.branch_tag }} \
+            -t ${{ steps.tag.outputs.registry_host }}/${{ gitea.repository }}:${{ steps.tag.outputs.sha }} \
+            --push \
+            ./build
+
+      - name: Remove buildx builder
+        if: always()
+        run: docker buildx rm pbs || true

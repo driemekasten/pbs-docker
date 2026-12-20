@@ -1,0 +1,75 @@
+name: Build and push PBS image (GitHub)
+
+on:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'build/**'
+      - '.github/workflows/build.yaml'
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+env:
+  # Gleicher Pin wie im Gitea-Workflow (runc-Regression im floating buildx-stable-1 Tag).
+  # Aufheben, sobald BuildKit runc v1.5.1 oder neuer enthaelt.
+  BUILDKIT_DIGEST: sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set image tags
+        id: tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          echo "sha=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          if [ "${REF_NAME}" = "main" ]; then
+            echo "branch_tag=latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "branch_tag=$(echo "${REF_NAME}" | sed 's|[^a-zA-Z0-9._-]|-|g')" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Login registry
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "${GH_TOKEN}" | docker login "${REGISTRY}" -u "${GH_ACTOR}" --password-stdin
+
+      - name: Create buildx builder
+        run: |
+          docker buildx create \
+            --name pbs \
+            --driver docker-container \
+            --use \
+            --bootstrap \
+            --driver-opt image=moby/buildkit@${{ env.BUILDKIT_DIGEST }}
+
+      - name: Build and push PBS image
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+          BRANCH_TAG: ${{ steps.tag.outputs.branch_tag }}
+          SHA_TAG: ${{ steps.tag.outputs.sha }}
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --pull --no-cache \
+            --label org.opencontainers.image.source="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            -t "${IMAGE}:${BRANCH_TAG}" \
+            -t "${IMAGE}:${SHA_TAG}" \
+            --push \
+            ./build
+
+      - name: Remove buildx builder
+        if: always()
+        run: docker buildx rm pbs || true
