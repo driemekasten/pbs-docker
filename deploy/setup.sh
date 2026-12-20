@@ -3,10 +3,8 @@
 #  - legt das macvlan-Netzwerk an, falls es noch nicht existiert
 #  - legt die Ordner fuer die Bind-Mounts an
 #  - setzt die Rechte der Datei .env auf 600
-# Alle Werte kommen aus der Datei .env. Das Skript loescht und aendert nichts Vorhandenes.
+# Alle Werte kommen aus der Datei .env im aktuellen Ordner. Das Skript loescht und aendert nichts Vorhandenes.
 set -euo pipefail
-
-cd "$(dirname "$0")"
 
 if [ ! -f .env ]; then
     echo "Datei .env fehlt. Zuerst: cp .env.example .env und die Werte anpassen." >&2
